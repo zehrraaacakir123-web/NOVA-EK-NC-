@@ -1,0 +1,1195 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+//
+// =============================================================
+// ENUMS
+// =============================================================
+//
+
+enum Role {
+  USER
+  CREATOR
+  MODERATOR
+  ADMIN
+  AI_SYSTEM
+  ANALYST
+}
+
+enum AccountStatus {
+  ACTIVE
+  PENDING
+  SUSPENDED
+  BANNED
+  DELETED
+}
+
+enum ContentType {
+  POST
+  ARTICLE
+  LESSON
+  QUIZ
+  FLASHCARD
+  GAME
+  CHALLENGE
+  CODE_CHALLENGE
+  AI_EXPLANATION
+  READING
+  VOCABULARY
+  GRAMMAR
+  REVIEW
+  SYSTEM_CARD
+  INTERVENTION_CARD
+}
+
+enum ContentStatus {
+  DRAFT
+  REVIEW
+  PUBLISHED
+  ARCHIVED
+  REJECTED
+}
+
+enum Provenance {
+  USER
+  CREATOR
+  ADMIN
+  AI_SYSTEM
+  IMPORTED
+}
+
+enum VerifyStatus {
+  PENDING
+  VERIFIED
+  FLAGGED
+  REJECTED
+}
+
+enum EventType {
+  VIEW
+  DWELL
+  SKIP
+  LIKE
+  SAVE
+  SHARE
+  REPORT
+  OPEN_HINT
+  START_QUIZ
+  SUBMIT_ANSWER
+  COMPLETE
+  FAIL
+  CHAT_PROMPT
+  FOLLOW
+  UNFOLLOW
+}
+
+enum AuditSource {
+  USER_ACTION
+  AI_ACTION
+  ADMIN_ACTION
+  SYSTEM_ACTION
+  IMPORT_ACTION
+}
+
+enum DifficultyLevel {
+  VERY_EASY
+  EASY
+  MEDIUM
+  HARD
+  VERY_HARD
+}
+
+enum QuestionType {
+  MULTIPLE_CHOICE
+  TRUE_FALSE
+  FILL_IN_BLANK
+  MATCHING
+  ORDERING
+  SHORT_ANSWER
+  REWRITE
+  TRANSLATE
+  DRAG_DROP
+}
+
+enum QuizAttemptStatus {
+  STARTED
+  PARTIAL
+  SUBMITTED
+  GRADED
+  EXPIRED
+}
+
+enum GameType {
+  WORD_MATCH
+  SENTENCE_BUILD
+  MEMORY
+  FAST_QUIZ
+  BOSS
+  DRAG_DROP
+  CODE_FILL
+  REVIEW_RACE
+}
+
+enum SessionStatus {
+  ACTIVE
+  IDLE
+  COMPLETED
+  ABANDONED
+}
+
+enum InterventionType {
+  QUIZ
+  HINT
+  EXPLANATION
+  REVIEW
+  GAME
+  MINI_CHALLENGE
+  COACH_MESSAGE
+}
+
+enum InterventionDecision {
+  NONE
+  SHOW
+  DEFER
+  ESCALATE
+  FALLBACK
+}
+
+enum TrustSignalType {
+  BOT_LIKELY
+  FAKE_VIEW
+  FAKE_LIKE
+  FAKE_COMMENT
+  ANOMALOUS_SPEED
+  ANOMALOUS_PATTERN
+  MEDIA_RISK
+  AI_RISK
+  SOURCE_RISK
+}
+
+enum ModerationCaseStatus {
+  OPEN
+  UNDER_REVIEW
+  NEEDS_INFO
+  RESOLVED
+  REJECTED
+  ESCALATED
+}
+
+enum ModerationDecision {
+  APPROVE
+  REJECT
+  EDIT
+  HOLD
+  ESCALATE
+}
+
+enum ExperimentStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  ENDED
+}
+
+enum NotificationType {
+  SYSTEM
+  CONTENT
+  QUIZ
+  GAME
+  COACH
+  MODERATION
+  ACHIEVEMENT
+  STREAK
+}
+
+//
+// =============================================================
+// CORE USER / IDENTITY
+// =============================================================
+//
+
+model User {
+  id             String        @id @default(uuid())
+  email          String        @unique
+  username       String?       @unique
+  displayName    String?
+  avatarUrl      String?
+  locale         String        @default("tr")
+  role           Role          @default(USER)
+  status         AccountStatus @default(ACTIVE)
+
+  trustScore     Int           @default(50)
+  reputation     Int           @default(0)
+
+  emailVerified  Boolean       @default(false)
+  lastLoginAt    DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  deletedAt      DateTime?
+
+  learningProfile LearningProfile?
+  authAccounts    AuthAccount[]
+  sessions        UserSession[]
+  devices         Device[]
+  contents        Content[]
+  contentVariants ContentVariant[]
+  quizAttempts    QuizAttempt[]
+  gameSessions    GameSession[]
+  feedEvents      FeedEvent[]
+  aiConversations AIConversation[]
+  recommendations Recommendation[]
+  notifications   Notification[]
+  streak          UserStreak?
+  goals           UserGoal[]
+  achievements    UserAchievement[]
+  moderationCases ModerationCase[] @relation("ModeratorCases")
+  trustSignals    TrustSignal[]
+  audits          AuditLog[]
+
+  @@index([role])
+  @@index([status])
+  @@index([trustScore])
+  @@index([locale])
+  @@index([createdAt])
+}
+
+model AuthAccount {
+  id                String   @id @default(uuid())
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId            String
+  provider          String   // google, email, github, etc.
+  providerAccountId  String
+  accessToken       String?
+  refreshToken      String?
+  expiresAt         DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model UserSession {
+  id            String         @id @default(uuid())
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId        String
+  status        SessionStatus  @default(ACTIVE)
+  ipAddress     String?
+  userAgent     String?
+  startedAt     DateTime       @default(now())
+  lastSeenAt    DateTime       @default(now())
+  endedAt       DateTime?
+
+  @@index([userId])
+  @@index([status])
+  @@index([lastSeenAt])
+}
+
+model Device {
+  id            String   @id @default(uuid())
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId        String
+  deviceHash    String
+  platform      String?  // web, ios, android
+  browser       String?
+  locale        String?
+  firstSeenAt   DateTime @default(now())
+  lastSeenAt    DateTime @default(now())
+
+  @@unique([userId, deviceHash])
+  @@index([userId])
+}
+
+//
+// =============================================================
+// LEARNING GRAPH / PROFILE
+// =============================================================
+//
+
+model LearningProfile {
+  id                     String   @id @default(uuid())
+  user                   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId                 String   @unique
+
+  estimatedLevel         String?  // A1, A2, B1...
+  placementScore         Int      @default(0)
+
+  vocabularyScore        Int      @default(0)
+  grammarScore           Int      @default(0)
+  readingScore           Int      @default(0)
+  writingScore           Int      @default(0)
+  speakingPromptScore    Int      @default(0)
+  listeningProxyScore    Int      @default(0)
+
+  confidenceLevel        Int      @default(50)
+  paceScore              Int      @default(50)
+  attentionSpanScore     Int      @default(50)
+  skipBehaviorScore      Int      @default(0)
+  frustrationScore       Int      @default(0)
+
+  preferredFormat        String?  // quiz, reading, mixed, game
+  supportLanguageNeed    Int      @default(50) // 0 = pure English, 100 = full Turkish support
+  personalizationState   Json?
+  updatedAt              DateTime @updatedAt
+  createdAt              DateTime @default(now())
+
+  masteryRecords         MasteryRecord[]
+  topicSignals           TopicSignal[]
+  answerPatterns         AnswerPattern[]
+
+  @@index([confidenceLevel])
+  @@index([paceScore])
+  @@index([attentionSpanScore])
+  @@index([skipBehaviorScore])
+}
+
+model Topic {
+  id            String   @id @default(uuid())
+  slug          String   @unique
+  name          String
+  category      String   // vocabulary, grammar, reading, etc.
+  description   String?
+  orderIndex    Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  contents      Content[]
+  skills        Skill[]
+  topicSignals  TopicSignal[]
+
+  @@index([category])
+  @@index([orderIndex])
+}
+
+model Skill {
+  id            String   @id @default(uuid())
+  topic         Topic    @relation(fields: [topicId], references: [id], onDelete: Cascade)
+  topicId       String
+  slug          String
+  name          String
+  description   String?
+  difficulty    DifficultyLevel @default(EASY)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  masteryRecords MasteryRecord[]
+
+  @@unique([topicId, slug])
+  @@index([topicId])
+}
+
+model MasteryRecord {
+  id                String   @id @default(uuid())
+  learningProfile   LearningProfile @relation(fields: [learningProfileId], references: [id], onDelete: Cascade)
+  learningProfileId String
+  skill             Skill    @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  skillId           String
+
+  masteryScore      Int      @default(0)
+  confidenceScore   Int      @default(0)
+  lastPracticedAt   DateTime?
+  nextReviewAt      DateTime?
+  streakCount       Int      @default(0)
+  updatedAt         DateTime @updatedAt
+  createdAt         DateTime @default(now())
+
+  @@unique([learningProfileId, skillId])
+  @@index([skillId])
+  @@index([masteryScore])
+}
+
+model TopicSignal {
+  id                String   @id @default(uuid())
+  learningProfile   LearningProfile @relation(fields: [learningProfileId], references: [id], onDelete: Cascade)
+  learningProfileId String
+  topic             Topic    @relation(fields: [topicId], references: [id], onDelete: Cascade)
+  topicId           String
+
+  signalType        String   // weak, strong, unknown, improving
+  signalValue       Int      @default(0)
+  source            String   // quiz, feed, chat, game
+  updatedAt         DateTime @updatedAt
+  createdAt         DateTime @default(now())
+
+  @@index([learningProfileId])
+  @@index([topicId])
+  @@index([signalType])
+}
+
+model AnswerPattern {
+  id                String   @id @default(uuid())
+  learningProfile   LearningProfile @relation(fields: [learningProfileId], references: [id], onDelete: Cascade)
+  learningProfileId String
+
+  patternKey        String   // e.g. "present_simple_confusion"
+  count             Int      @default(0)
+  lastSeenAt        DateTime @default(now())
+  confidence        Int      @default(0)
+  details           Json?
+
+  @@index([learningProfileId])
+  @@index([patternKey])
+}
+
+//
+// =============================================================
+// CONTENT SYSTEM
+// =============================================================
+//
+
+model Content {
+  id                 String        @id @default(uuid())
+  slug               String        @unique
+  type               ContentType
+  status             ContentStatus @default(DRAFT)
+
+  topic              Topic?        @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  topicId            String?
+
+  difficulty         DifficultyLevel @default(EASY)
+  language           String        @default("en")
+  estimatedTimeSec   Int?
+  orderIndex         Int           @default(0)
+
+  coverImageUrl      String?
+  bannerImageUrl     String?
+  videoUrl           String?
+  audioUrl           String?
+
+  provenance         Provenance    @default(ADMIN)
+  trustScore         Int           @default(50)
+  verificationStatus VerifyStatus  @default(PENDING)
+  aiConfidence       Int?
+  confidenceSource   String?
+  flagReason         String?
+
+  author             User          @relation(fields: [authorId], references: [id])
+  authorId           String
+
+  variants           ContentVariant[]
+  assets             ContentAsset[]
+  tags               ContentTag[]
+  interactions       FeedEvent[]
+  quiz               Quiz?
+  game               Game?
+  recommendations    Recommendation[]
+  moderationCases    ModerationCase[]
+  trustSignals       TrustSignal[]
+
+  publishedAt        DateTime?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  @@index([type])
+  @@index([status])
+  @@index([topicId])
+  @@index([language])
+  @@index([trustScore])
+  @@index([verificationStatus])
+  @@index([authorId])
+  @@index([createdAt])
+  @@index([publishedAt])
+}
+
+model ContentVariant {
+  id            String   @id @default(uuid())
+  content       Content  @relation(fields: [contentId], references: [id], onDelete: Cascade)
+  contentId     String
+
+  locale        String
+  title         String
+  summary       String?
+  body          Json
+  seoTitle      String?
+  seoDescription String?
+  metadata      Json?
+  version       Int      @default(1)
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([contentId, locale, version])
+  @@index([locale])
+}
+
+model ContentAsset {
+  id            String   @id @default(uuid())
+  content       Content  @relation(fields: [contentId], references: [id], onDelete: Cascade)
+  contentId     String
+
+  assetType     String   // image, video, audio, pdf, code
+  url           String
+  mimeType      String?
+  sizeBytes     Int?
+  width         Int?
+  height        Int?
+  durationSec   Int?
+  metadata      Json?
+  trustScore    Int      @default(50)
+  verificationStatus VerifyStatus @default(PENDING)
+
+  createdAt     DateTime @default(now())
+
+  @@index([contentId])
+  @@index([assetType])
+  @@index([trustScore])
+}
+
+model Tag {
+  id          String   @id @default(uuid())
+  slug        String   @unique
+  name        String
+  color       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  contents    ContentTag[]
+
+  @@index([slug])
+}
+
+model ContentTag {
+  id          String   @id @default(uuid())
+  content     Content  @relation(fields: [contentId], references: [id], onDelete: Cascade)
+  contentId   String
+  tag         Tag      @relation(fields: [tagId], references: [id], onDelete: Cascade)
+  tagId       String
+
+  @@unique([contentId, tagId])
+  @@index([tagId])
+}
+
+//
+// =============================================================
+// QUIZ ENGINE
+// =============================================================
+//
+
+model Quiz {
+  id              String    @id @default(uuid())
+  content         Content   @relation(fields: [contentId], references: [id], onDelete: Cascade)
+  contentId       String    @unique
+
+  title           String
+  description     String?
+  passScore       Int       @default(70)
+  difficulty      DifficultyLevel @default(EASY)
+  timeLimitSec    Int?
+  randomize       Boolean   @default(false)
+
+  questions       QuizQuestion[]
+  attempts        QuizAttempt[]
+
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([difficulty])
+}
+
+model QuizQuestion {
+  id              String       @id @default(uuid())
+  quiz            Quiz         @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  quizId          String
+
+  type            QuestionType
+  prompt          String
+  explanation     String?
+  answerKey       Json
+  difficulty      DifficultyLevel @default(EASY)
+  orderIndex      Int      @default(0)
+  trustScore      Int      @default(50)
+
+  options         QuizOption[]
+  responses       QuestionResponse[]
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([quizId])
+  @@index([type])
+  @@index([orderIndex])
+}
+
+model QuizOption {
+  id            String   @id @default(uuid())
+  question      QuizQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  questionId    String
+
+  label         String
+  value         String
+  isCorrect     Boolean  @default(false)
+  orderIndex    Int      @default(0)
+
+  @@index([questionId])
+}
+
+model QuizAttempt {
+  id                String           @id @default(uuid())
+  user              User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId            String
+  quiz              Quiz             @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  quizId            String
+
+  status            QuizAttemptStatus @default(STARTED)
+  score             Int              @default(0)
+  maxScore          Int              @default(0)
+  durationSec       Int?
+  startedAt         DateTime         @default(now())
+  submittedAt       DateTime?
+  gradedAt          DateTime?
+  trustScore        Int              @default(50)
+
+  responses         QuestionResponse[]
+
+  @@index([userId])
+  @@index([quizId])
+  @@index([status])
+  @@index([score])
+}
+
+model QuestionResponse {
+  id                String   @id @default(uuid())
+  attempt           QuizAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  attemptId         String
+  question          QuizQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  questionId        String
+
+  answer            Json?
+  isCorrect         Boolean  @default(false)
+  score             Int      @default(0)
+  responseTimeMs    Int?
+  hintUsed          Boolean  @default(false)
+  confidence        Int      @default(0)
+
+  createdAt         DateTime @default(now())
+
+  @@index([attemptId])
+  @@index([questionId])
+  @@index([isCorrect])
+}
+
+//
+// =============================================================
+// GAMES / CHALLENGES
+// =============================================================
+//
+
+model Game {
+  id                String     @id @default(uuid())
+  content           Content    @relation(fields: [contentId], references: [id], onDelete: Cascade)
+  contentId         String     @unique
+
+  type              GameType
+  title             String
+  description       String?
+  difficulty        DifficultyLevel @default(EASY)
+  estimatedTimeSec   Int?
+  instructions      Json
+  rules             Json?
+  rewards           Json?
+  trustScore        Int        @default(50)
+
+  sessions          GameSession[]
+
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+
+  @@index([type])
+  @@index([difficulty])
+}
+
+model GameSession {
+  id                String      @id @default(uuid())
+  user              User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId            String
+  game              Game        @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  gameId            String
+
+  status            SessionStatus @default(ACTIVE)
+  score             Int         @default(0)
+  progress          Int         @default(0)
+  startedAt         DateTime    @default(now())
+  finishedAt        DateTime?
+  trustScore        Int         @default(50)
+  suspicious       Boolean      @default(false)
+
+  @@index([userId])
+  @@index([gameId])
+  @@index([status])
+}
+
+//
+// =============================================================
+// AI COACH / CONVERSATIONS
+// =============================================================
+//
+
+model AIConversation {
+  id              String       @id @default(uuid())
+  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId          String
+
+  title           String?
+  mode            String       // coach, quiz, explain, translate, plan
+  status          SessionStatus @default(ACTIVE)
+  trustScore      Int          @default(50)
+
+  messages        AIMessage[]
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  endedAt         DateTime?
+
+  @@index([userId])
+  @@index([status])
+}
+
+model AIMessage {
+  id                String         @id @default(uuid())
+  conversation      AIConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  conversationId    String
+
+  role              String         // system, user, assistant, tool
+  content           Json
+  modelName         String?
+  confidence        Int            @default(50)
+  trustScore        Int            @default(50)
+  flagged           Boolean        @default(false)
+
+  createdAt         DateTime       @default(now())
+
+  @@index([conversationId])
+  @@index([role])
+  @@index([flagged])
+}
+
+model AIRecommendation {
+  id              String   @id @default(uuid())
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId          String
+  content         Content? @relation(fields: [contentId], references: [id], onDelete: SetNull)
+  contentId       String?
+
+  reason          String
+  rationale       Json?
+  confidence      Int      @default(50)
+  trustScore      Int      @default(50)
+  seen            Boolean  @default(false)
+
+  createdAt       DateTime @default(now())
+
+  @@index([userId])
+  @@index([contentId])
+  @@index([seen])
+}
+
+//
+// =============================================================
+// FEED ENGINE / INTERVENTIONS
+// =============================================================
+//
+
+model FeedItem {
+  id              String   @id @default(uuid())
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId          String
+  content         Content? @relation(fields: [contentId], references: [id], onDelete: SetNull)
+  contentId       String?
+
+  position        Int
+  reason          String?
+  score           Int      @default(50)
+  insertedBy      String   // algorithm, admin, ai
+  createdAt       DateTime @default(now())
+
+  @@index([userId])
+  @@index([contentId])
+  @@index([position])
+}
+
+model FeedEvent {
+  id              String     @id @default(uuid())
+  user            User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId          String
+  content         Content?   @relation(fields: [contentId], references: [id], onDelete: SetNull)
+  contentId       String?
+
+  eventType       EventType
+  source          AuditSource @default(USER_ACTION)
+  durationMs      Int?
+  payload         Json?
+  trustScore      Int         @default(50)
+  confidence      Int         @default(50)
+  suspicious      Boolean     @default(false)
+
+  createdAt       DateTime    @default(now())
+
+  @@index([userId])
+  @@index([contentId])
+  @@index([eventType])
+  @@index([suspicious])
+}
+
+model InterventionRule {
+  id                String   @id @default(uuid())
+  name              String
+  enabled           Boolean  @default(true)
+  trigger           Json     // dwell, skip, wrong, etc.
+  action            Json     // quiz, hint, game, explain
+  priority          Int      @default(0)
+  cooldownSec       Int      @default(0)
+  trustScore        Int      @default(50)
+
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([enabled])
+  @@index([priority])
+}
+
+model InterventionEvent {
+  id                String   @id @default(uuid())
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId            String
+  content           Content? @relation(fields: [contentId], references: [id], onDelete: SetNull)
+  contentId         String?
+
+  type              InterventionType
+  decision          InterventionDecision @default(SHOW)
+  reason            String?
+  payload           Json?
+  trustScore        Int      @default(50)
+  confidence        Int      @default(50)
+  shownAt           DateTime @default(now())
+  dismissedAt       DateTime?
+
+  @@index([userId])
+  @@index([contentId])
+  @@index([type])
+  @@index([decision])
+}
+
+//
+// =============================================================
+// TRUST / SAFETY / MODERATION
+// =============================================================
+//
+
+model TrustSignal {
+  id                String          @id @default(uuid())
+  user              User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userId            String?
+  content           Content?        @relation(fields: [contentId], references: [id], onDelete: SetNull)
+  contentId         String?
+
+  type              TrustSignalType
+  severity          Int             @default(0)
+  score             Int             @default(50)
+  payload           Json?
+  source            AuditSource     @default(SYSTEM_ACTION)
+  resolved          Boolean         @default(false)
+  createdAt         DateTime        @default(now())
+  resolvedAt        DateTime?
+
+  @@index([type])
+  @@index([severity])
+  @@index([resolved])
+  @@index([userId])
+  @@index([contentId])
+}
+
+model ModerationCase {
+  id                String             @id @default(uuid())
+  content           Content?           @relation(fields: [contentId], references: [id], onDelete: SetNull)
+  contentId         String?
+  reporter          User?              @relation(fields: [reporterId], references: [id], onDelete: SetNull)
+  reporterId        String?
+
+  moderator         User?              @relation("ModeratorCases", fields: [moderatorId], references: [id], onDelete: SetNull)
+  moderatorId       String?
+
+  status            ModerationCaseStatus @default(OPEN)
+  decision          ModerationDecision?
+  reason            String?
+  notes             Json?
+  trustScore        Int                @default(50)
+  openedAt          DateTime           @default(now())
+  closedAt          DateTime?
+
+  reviews           ModerationReview[]
+
+  @@index([status])
+  @@index([contentId])
+  @@index([reporterId])
+  @@index([moderatorId])
+}
+
+model ModerationReview {
+  id                String   @id @default(uuid())
+  case              ModerationCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  caseId            String
+
+  reviewer          User     @relation(fields: [reviewerId], references: [id], onDelete: Cascade)
+  reviewerId        String
+
+  decision          ModerationDecision
+  note              String?
+  payload           Json?
+  createdAt         DateTime @default(now())
+
+  @@index([caseId])
+  @@index([reviewerId])
+  @@index([decision])
+}
+
+//
+// =============================================================
+// ANALYTICS / AUDIT
+// =============================================================
+//
+
+model AuditLog {
+  id                String      @id @default(uuid())
+  actor             User?       @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  actorId           String?
+
+  source            AuditSource @default(SYSTEM_ACTION)
+  entityType        String
+  entityId          String
+  action            String
+  beforeData        Json?
+  afterData         Json?
+  confidence        Int         @default(50)
+  trustScore        Int         @default(50)
+  createdAt         DateTime    @default(now())
+
+  @@index([actorId])
+  @@index([entityType])
+  @@index([entityId])
+  @@index([action])
+  @@index([createdAt])
+}
+
+model AnalyticsEvent {
+  id                String   @id @default(uuid())
+  userId            String?
+  eventName         String
+  sessionId         String?
+  properties        Json?
+  createdAt         DateTime @default(now())
+
+  @@index([eventName])
+  @@index([userId])
+  @@index([sessionId])
+}
+
+//
+// =============================================================
+// NOTIFICATIONS / STREAKS / GOALS / ACHIEVEMENTS
+// =============================================================
+//
+
+model Notification {
+  id                String           @id @default(uuid())
+  user              User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId            String
+  type              NotificationType
+  title             String
+  body              String?
+  payload           Json?
+  readAt            DateTime?
+  createdAt         DateTime         @default(now())
+
+  @@index([userId])
+  @@index([type])
+  @@index([readAt])
+}
+
+model UserStreak {
+  id                String   @id @default(uuid())
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId            String   @unique
+  currentDays       Int      @default(0)
+  bestDays          Int      @default(0)
+  lastActiveAt      DateTime?
+  updatedAt         DateTime @updatedAt
+
+  @@index([currentDays])
+}
+
+model UserGoal {
+  id                String   @id @default(uuid())
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId            String
+  title             String
+  description       String?
+  targetValue       Int?
+  progressValue     Int      @default(0)
+  dueAt             DateTime?
+  active            Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([userId])
+  @@index([active])
+}
+
+model Achievement {
+  id                String   @id @default(uuid())
+  slug              String   @unique
+  title             String
+  description       String?
+  iconUrl           String?
+  createdAt         DateTime @default(now())
+
+  users             UserAchievement[]
+}
+
+model UserAchievement {
+  id                String   @id @default(uuid())
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId            String
+  achievement      Achievement @relation(fields: [achievementId], references: [id], onDelete: Cascade)
+  achievementId    String
+  earnedAt         DateTime @default(now())
+
+  @@unique([userId, achievementId])
+  @@index([achievementId])
+}
+
+//
+// =============================================================
+// LOCALIZATION / FEATURE FLAGS / EXPERIMENTS
+// =============================================================
+//
+
+model LocalePack {
+  id                String   @id @default(uuid())
+  locale            String   @unique
+  name              String
+  isDefault         Boolean  @default(false)
+  enabled           Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  translations      Translation[]
+}
+
+model Translation {
+  id                String   @id @default(uuid())
+  localePack        LocalePack @relation(fields: [localePackId], references: [id], onDelete: Cascade)
+  localePackId      String
+  namespace         String
+  key               String
+  value             String
+  updatedAt         DateTime @updatedAt
+  createdAt         DateTime @default(now())
+
+  @@unique([localePackId, namespace, key])
+  @@index([namespace])
+  @@index([key])
+}
+
+model FeatureFlag {
+  id                String   @id @default(uuid())
+  key               String   @unique
+  enabled           Boolean  @default(false)
+  description       String?
+  rules             Json?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+}
+
+model Experiment {
+  id                String           @id @default(uuid())
+  key               String           @unique
+  name              String
+  description       String?
+  status            ExperimentStatus @default(DRAFT)
+  variants          Json
+  allocation        Json
+  startedAt         DateTime?
+  endedAt           DateTime?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  @@index([status])
+}
+
+model ExperimentAssignment {
+  id                String   @id @default(uuid())
+  experimentKey     String
+  userId            String
+  variantKey        String
+  assignedAt        DateTime @default(now())
+
+  @@unique([experimentKey, userId])
+  @@index([experimentKey])
+  @@index([userId])
+}
+
+//
+// =============================================================
+// OPTIONAL SUGGESTION LAYER
+// =============================================================
+//
+
+model Recommendation {
+  id                String   @id @default(uuid())
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId            String
+  content           Content? @relation(fields: [contentId], references: [id], onDelete: SetNull)
+  contentId         String?
+
+  reason            String
+  score             Int      @default(50)
+  confidence        Int      @default(50)
+  seen              Boolean  @default(false)
+  dismissed         Boolean  @default(false)
+  createdAt         DateTime @default(now())
+
+  @@index([userId])
+  @@index([contentId])
+  @@index([seen])
+}
+
+//
+// =============================================================
+// TWO SMALL SUPPORT MODELS
+// =============================================================
+//
+
+model ContentProgress {
+  id                String   @id @default(uuid())
+  userId            String
+  contentId         String
+  completed         Boolean  @default(false)
+  progressPercent   Int      @default(0)
+  lastPosition      Int      @default(0)
+  updatedAt         DateTime @updatedAt
+  createdAt         DateTime @default(now())
+
+  @@unique([userId, contentId])
+  @@index([userId])
+  @@index([contentId])
+}
+
+model ExternalSource {
+  id                String   @id @default(uuid())
+  name              String
+  kind              String   // youtube, wikipedia, custom, manual, ai
+  url               String?
+  trustScore        Int      @default(50)
+  verificationStatus VerifyStatus @default(PENDING)
+  metadata          Json?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([kind])
+  @@index([trustScore])
+}
